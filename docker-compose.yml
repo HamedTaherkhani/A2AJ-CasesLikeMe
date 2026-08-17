@@ -1,0 +1,20 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: clm-db
+    environment:
+      POSTGRES_USER: clm
+      POSTGRES_PASSWORD: clm
+      POSTGRES_DB: clm
+    ports:
+      - "5434:5432"
+    volumes:
+      - clm_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clm -d clm"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  clm_pgdata:
