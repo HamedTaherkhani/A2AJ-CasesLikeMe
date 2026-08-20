@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cases-like-mine/schemas/outcome_schema_v0.1.json",
+  "title": "structured_outcome",
+  "description": "Structured outcome record extracted from a single Canadian tribunal/court decision (v0.1). Fields knowable from dataset metadata (forum, jurisdiction, date, citation) are NOT extracted; they are merged in afterwards.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tribunal_division", "case_type", "applicant_role", "winner", "outcome",
+    "remedy_types", "remedy_amount_cad", "key_holdings", "statutes_cited",
+    "argument_outcomes", "representation", "low_confidence_fields"
+  ],
+  "properties": {
+    "tribunal_division": {
+      "description": "Division or procedure track within the forum, if stated.",
+      "type": "string",
+      "enum": [
+        "sst_general_division_ei", "sst_general_division_income_security",
+        "sst_appeal_division", "chrt", "tcc_informal_procedure",
+        "tcc_general_procedure", "unknown"
+      ]
+    },
+    "case_type": {
+      "description": "Primary subject matter of the dispute.",
+      "type": "string",
+      "enum": [
+        "ei_benefits", "cpp_disability", "cpp_other", "oas_gis",
+        "income_tax", "gst_hst", "other_tax", "discrimination",
+        "procedural_or_interlocutory", "other"
+      ]
+    },
+    "applicant_role": {
+      "description": "Who initiated this proceeding (the appellant/applicant/complainant before THIS body, not the original claimant below).",
+      "type": "string",
+      "enum": [
+        "claimant_or_beneficiary", "taxpayer", "complainant", "commission",
+        "minister_or_government", "employer_or_service_provider", "other",
+        "unknown"
+      ]
+    },
+    "winner": {
+      "description": "Which side substantially prevailed in this decision.",
+      "type": "string",
+      "enum": ["applicant", "respondent", "mixed", "neither", "unclear"]
+    },
+    "outcome": {
+      "description": "Formal disposition of this decision.",
+      "type": "string",
+      "enum": [
+        "allowed", "allowed_in_part", "dismissed", "leave_granted",
+        "leave_refused", "referred_back", "settled_or_withdrawn",
+        "jurisdiction_declined", "interlocutory_order", "other"
+      ]
+    },
+    "remedy_types": {
+      "description": "All remedies actually granted (empty array if none).",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "benefits_granted", "benefit_period_or_amount_adjusted",
+          "monetary_award", "interest_or_penalty_relief",
+          "reassessment_ordered", "referred_back_for_redetermination",
+          "systemic_or_policy_order", "reinstatement_or_accommodation",
+          "costs", "declaration", "other"
+        ]
+      }
+    },
+    "remedy_amount_cad": {
+      "description": "Total monetary amount awarded in CAD, if a specific figure is stated; otherwise null.",
+      "type": ["number", "null"]
+    },
+    "key_holdings": {
+      "description": "The 1-5 legal determinations that decided the case, each in one plain-language sentence, with the supporting paragraph numbers from the decision.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["holding", "paragraph_refs"],
+        "properties": {
+          "holding": { "type": "string" },
+          "paragraph_refs": {
+            "description": "Paragraph numbers as printed in the decision, e.g. [\"12\", \"14\"]. Empty if the decision has no numbered paragraphs.",
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "statutes_cited": {
+      "description": "Statutes/regulations the decision actually applies (not mere passing mentions).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["act_name", "provision"],
+        "properties": {
+          "act_name": {
+            "description": "Official short title as cited, e.g. \"Employment Insurance Act\".",
+            "type": "string"
+          },
+          "provision": {
+            "description": "Section/subsection as cited, e.g. \"s. 30(1)\"; null if only the act is cited.",
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "argument_outcomes": {
+      "description": "Distinct substantive arguments raised, and how the decision-maker disposed of each.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["argument", "raised_by", "outcome", "paragraph_refs"],
+        "properties": {
+          "argument": {
+            "description": "One-sentence plain-language statement of the argument.",
+            "type": "string"
+          },
+          "raised_by": {
+            "type": "string",
+            "enum": ["applicant", "respondent", "tribunal_own_motion", "unclear"]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["accepted", "rejected", "partially_accepted", "not_decided"]
+          },
+          "paragraph_refs": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "representation": {
+      "description": "How each side was represented before this body.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applicant", "respondent"],
+      "properties": {
+        "applicant": {
+          "type": "string",
+          "enum": ["self_represented", "lawyer", "non_lawyer_representative", "unknown"]
+        },
+        "respondent": {
+          "type": "string",
+          "enum": ["self_represented", "lawyer", "non_lawyer_representative", "unknown"]
+        }
+      }
+    },
+    "low_confidence_fields": {
+      "description": "Names of top-level fields the model is not confident about (flagged rather than silently kept).",
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}
