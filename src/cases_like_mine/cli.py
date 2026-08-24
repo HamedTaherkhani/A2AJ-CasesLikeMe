@@ -26,6 +26,8 @@ def main() -> None:
     p.add_argument("--attempts", type=int, default=2)
     p.add_argument("--limit", type=int, default=None,
                    help="Only process this many decisions (for smoke tests)")
+    p.add_argument("--ids", default=None,
+                   help="Comma-separated decision ids to restrict extraction to")
 
     p = sub.add_parser("pilot-verify", help="LLM-as-judge verification of pilot extractions")
     p.add_argument("--run-id", default="pilot-1")
@@ -62,8 +64,10 @@ def main() -> None:
         from .extraction.extractor import extract_pilot
         from .llm.client import get_client
 
+        ids = ([int(x) for x in args.ids.split(",")] if args.ids else None)
         n = extract_pilot(get_client(), run_id=args.run_id,
-                          attempts=args.attempts, limit=args.limit)
+                          attempts=args.attempts, limit=args.limit,
+                          decision_ids=ids)
         print(f"Extracted {n} decisions")
     elif args.command == "pilot-verify":
         from .extraction.verifier import verify_pilot

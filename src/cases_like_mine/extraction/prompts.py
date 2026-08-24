@@ -27,11 +27,23 @@ cannot be determined.
 - remedy_types: only what THIS decision actually orders or grants; empty \
 array if nothing. A referral back to the decision-maker below is an outcome, \
 not a remedy.
-- representation: assign a value other than "unknown" ONLY if the decision \
-explicitly states it (an appearances/representative block, or wording like \
-"the Appellant represented himself" / "counsel for the Respondent"). NEVER \
-infer it from writing style or party behaviour. "unknown" is a normal, \
-expected answer and does not need to be flagged as low confidence.
+- representation: read it ONLY from explicit statements (an appearances/\
+representative block, or wording like "the Appellant represented himself" / \
+"counsel for the Respondent"). Use lawyer or non_lawyer_representative ONLY \
+when the representative's role is explicit; if a representative is named but \
+their role is not stated (e.g. "J. P., for the Applicant"), use \
+represented_type_unknown. "Counsel" means lawyer; "Agent" or a relative \
+means non_lawyer_representative; a party listed alone in an appearances \
+block with no representative is self_represented. Also check the body text: \
+statements like "the Minister was not represented" or "the Applicant's \
+representative submitted" count. If the text says nothing at all, use \
+"unknown". \
+NEVER infer representation from writing style or party behaviour. "unknown" \
+and "represented_type_unknown" are normal, expected answers and do not need \
+to be flagged as low confidence.
+- Leave decisions grant no remedies: remedy_types must be an empty array for \
+leave_granted/leave_refused. For interlocutory orders, list only relief the \
+order itself actually grants.
 - key_holdings: the few determinations that actually decided the case, one \
 plain-language sentence each, understandable by a non-lawyer. Cite paragraph \
 numbers exactly as printed (e.g. "[12]" -> "12").
@@ -90,9 +102,13 @@ RECORD>>>
 
 Verify these fields: case_type, applicant_role, winner, outcome, \
 remedy_types, remedy_amount_cad, key_holdings, statutes_cited, \
-argument_outcomes, representation. For representation, "unknown" is \
-supported whenever the text is silent; a non-unknown value requires an \
-explicit statement or appearances block.\
+argument_outcomes, representation. For representation, apply this value \
+guide: "Counsel" for a party means lawyer; "Agent" or a named relative \
+means non_lawyer_representative; a party listed alone in an appearances \
+block with no representative means self_represented; a representative \
+named or referenced without a stated role means represented_type_unknown; \
+"unknown" is supported only when the text says nothing about that party's \
+representation.\
 """
 
 JUDGE_SCHEMA = {

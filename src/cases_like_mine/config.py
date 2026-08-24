@@ -24,7 +24,7 @@ CASE_FORUMS = ("SST", "CHRT", "TCC")
 # Decision text passed to the LLM is capped at this many characters.
 MAX_DOC_CHARS = 250_000
 
-SCHEMA_VERSION = "0.2"
+SCHEMA_VERSION = "0.3"
 SCHEMAS_DIR = _here.parents[2] / "schemas"
 OUTCOME_SCHEMA_PATH = SCHEMAS_DIR / f"outcome_schema_v{SCHEMA_VERSION}.json"
 REPORTS_DIR = _here.parents[2] / "reports"

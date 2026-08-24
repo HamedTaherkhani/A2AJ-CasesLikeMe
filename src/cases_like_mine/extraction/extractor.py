@@ -58,7 +58,8 @@ def consistency_report(records: list[dict]) -> dict[str, dict]:
 
 def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
                   model: str = EXTRACTION_MODEL, limit: int | None = None,
-                  workers: int = 8) -> int:
+                  workers: int = 8,
+                  decision_ids: list[int] | None = None) -> int:
     """Extract every pilot decision not yet done for this run. Returns count."""
     llm_schema = load_schema(strip_meta=True)
     with connect() as conn:
@@ -74,6 +75,9 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
             """,
             (run_id, SCHEMA_VERSION, attempts),
         ).fetchall()
+    if decision_ids is not None:
+        wanted = set(decision_ids)
+        rows = [r for r in rows if r[0] in wanted]
     if limit:
         rows = rows[:limit]
 

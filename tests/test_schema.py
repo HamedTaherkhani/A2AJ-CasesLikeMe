@@ -62,3 +62,9 @@ def test_consistency_report_flags_disagreement():
     assert not rep["winner"]["agree"]
     assert rep["outcome"]["agree"]
     assert not rep["remedy_types"]["agree"]
+
+
+def test_v03_represented_type_unknown_accepted():
+    ok = dict(VALID_RECORD, representation={
+        "applicant": "represented_type_unknown", "respondent": "unknown"})
+    assert validate_record(ok) == []

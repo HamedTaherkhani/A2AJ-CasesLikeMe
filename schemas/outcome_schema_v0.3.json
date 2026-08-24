@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cases-like-mine/schemas/outcome_schema_v0.3.json",
+  "title": "structured_outcome",
+  "description": "Structured outcome record extracted from a single Canadian tribunal/court decision (v0.3). Change from v0.2, driven by the pilot-2 report: representation gains represented_type_unknown for the common case where a representative is named but their professional role is not stated; leave decisions must carry an empty remedy_types array. See v0.2's description for the prior changelog. Fields knowable from dataset metadata (forum, jurisdiction, date, citation) are NOT extracted; they are merged in afterwards.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_type",
+    "applicant_role",
+    "winner",
+    "outcome",
+    "remedy_types",
+    "remedy_amount_cad",
+    "key_holdings",
+    "statutes_cited",
+    "argument_outcomes",
+    "representation",
+    "low_confidence_fields"
+  ],
+  "properties": {
+    "case_type": {
+      "description": "Primary subject matter of the underlying dispute. For procedural or interlocutory rulings, still use the underlying dispute's subject; use procedural_or_interlocutory ONLY when the underlying subject cannot be determined from the text.",
+      "type": "string",
+      "enum": [
+        "ei_benefits",
+        "cpp_disability",
+        "cpp_other",
+        "oas_gis",
+        "income_tax",
+        "gst_hst",
+        "other_tax",
+        "discrimination",
+        "procedural_or_interlocutory",
+        "other"
+      ]
+    },
+    "applicant_role": {
+      "description": "Who initiated this proceeding (the appellant/applicant/complainant before THIS body, not the original claimant below).",
+      "type": "string",
+      "enum": [
+        "claimant_or_beneficiary",
+        "taxpayer",
+        "complainant",
+        "commission",
+        "minister_or_government",
+        "employer_or_service_provider",
+        "other",
+        "unknown"
+      ]
+    },
+    "winner": {
+      "description": "Which side substantially prevailed in THIS decision. For merits decisions this must align with outcome (e.g. dismissed implies respondent). When outcome is interlocutory_order, winner is whichever party prevailed on the motion or procedural question decided in this document.",
+      "type": "string",
+      "enum": [
+        "applicant",
+        "respondent",
+        "mixed",
+        "neither",
+        "unclear"
+      ]
+    },
+    "outcome": {
+      "description": "Formal disposition of this decision. Tie-breaks: a decision granting/refusing permission to appeal is leave_granted/leave_refused, never allowed/dismissed. allowed_in_part ONLY when distinct claims or grounds went both ways; if all substantive claims succeeded, use allowed even if a remedy was reduced. If this document decides only a procedural motion (adjournment, amendment, disclosure, bifurcation, dismissal motion refused), use interlocutory_order. referred_back means this body sent the matter back to the decision-maker below.",
+      "type": "string",
+      "enum": [
+        "allowed",
+        "allowed_in_part",
+        "dismissed",
+        "leave_granted",
+        "leave_refused",
+        "referred_back",
+        "settled_or_withdrawn",
+        "jurisdiction_declined",
+        "interlocutory_order",
+        "other"
+      ]
+    },
+    "remedy_types": {
+      "description": "All remedies THIS decision actually orders or grants. Empty array if none (there is no 'none' value). A referral back to the decision-maker below is an outcome, not a remedy - do not list it here. Inclusion rules per value: benefits_granted_or_adjusted = income-security benefits (EI, CPP, OAS/GIS) granted, restored, extended, or their period/amount changed; monetary_award = damages or compensation ordered paid (incl. pain and suffering, special/punitive compensation, lost wages); interest_or_penalty_relief = interest or penalties cancelled or reduced; reassessment_ordered = a tax (re)assessment vacated, varied, or referred to the Minister for reconsideration/reassessment; reinstatement_or_accommodation = employment reinstated or accommodation/cease-and-desist ordered for the individual; systemic_or_policy_order = orders directed at policies, training, or practices beyond the individual; costs = litigation costs awarded; declaration = a formal declaration of rights or of discrimination. Leave decisions (leave_granted/leave_refused) grant no remedies - use an empty array. For interlocutory orders, list only relief the order itself actually grants (e.g. costs), not relief that remains to be decided.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "benefits_granted_or_adjusted",
+          "monetary_award",
+          "interest_or_penalty_relief",
+          "reassessment_ordered",
+          "reinstatement_or_accommodation",
+          "systemic_or_policy_order",
+          "costs",
+          "declaration",
+          "other"
+        ]
+      }
+    },
+    "remedy_amount_cad": {
+      "description": "Total monetary amount awarded in CAD, if a specific figure is stated; otherwise null.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "key_holdings": {
+      "description": "The 1-5 legal determinations that decided the case, each in one plain-language sentence, with the supporting paragraph numbers from the decision.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "holding",
+          "paragraph_refs"
+        ],
+        "properties": {
+          "holding": {
+            "type": "string"
+          },
+          "paragraph_refs": {
+            "description": "Paragraph numbers as printed in the decision, e.g. [\"12\", \"14\"]. Empty if the decision has no numbered paragraphs.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "statutes_cited": {
+      "description": "Statutes/regulations the decision actually applies (not mere passing mentions).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "act_name",
+          "provision"
+        ],
+        "properties": {
+          "act_name": {
+            "description": "Official short title as cited, e.g. \"Employment Insurance Act\".",
+            "type": "string"
+          },
+          "provision": {
+            "description": "Section/subsection as cited, e.g. \"s. 30(1)\"; null if only the act is cited.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "argument_outcomes": {
+      "description": "Distinct substantive arguments raised, and how the decision-maker disposed of each. A distinct argument is a ground, claim, or defence the decision-maker explicitly addresses - not every point mentioned in passing. The outcome label must reflect the decision-maker's express disposition of that argument, with paragraph_refs pointing to where it is decided.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "argument",
+          "raised_by",
+          "outcome",
+          "paragraph_refs"
+        ],
+        "properties": {
+          "argument": {
+            "description": "One-sentence plain-language statement of the argument.",
+            "type": "string"
+          },
+          "raised_by": {
+            "type": "string",
+            "enum": [
+              "applicant",
+              "respondent",
+              "tribunal_own_motion",
+              "unclear"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "rejected",
+              "partially_accepted",
+              "not_decided"
+            ]
+          },
+          "paragraph_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "representation": {
+      "description": "How each side was represented before this body. Assign a value ONLY from what the decision explicitly states - an appearances/representative block, or an express statement such as 'the Appellant represented himself' or 'counsel for the Respondent'. NEVER infer representation from writing style, party behaviour, or the sophistication of arguments. Value guide: lawyer / non_lawyer_representative ONLY when the professional role is explicit ('counsel', 'lawyer', a law firm, or conversely 'paralegal', 'agent', a relative); represented_type_unknown when a representative is named or referenced but their role is not stated (e.g. 'J. P., for the Applicant'); self_represented when the party expressly appeared on their own behalf; unknown when the text says nothing about representation. unknown and represented_type_unknown are normal, expected values and need not be flagged as low confidence.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "applicant",
+        "respondent"
+      ],
+      "properties": {
+        "applicant": {
+          "type": "string",
+          "enum": [
+            "self_represented",
+            "lawyer",
+            "non_lawyer_representative",
+            "represented_type_unknown",
+            "unknown"
+          ]
+        },
+        "respondent": {
+          "type": "string",
+          "enum": [
+            "self_represented",
+            "lawyer",
+            "non_lawyer_representative",
+            "represented_type_unknown",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "low_confidence_fields": {
+      "description": "Top-level fields the model is not confident about (flagged rather than silently kept). Do not flag representation merely for being unknown.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "case_type",
+          "applicant_role",
+          "winner",
+          "outcome",
+          "remedy_types",
+          "remedy_amount_cad",
+          "key_holdings",
+          "statutes_cited",
+          "argument_outcomes",
+          "representation"
+        ]
+      }
+    }
+  }
+}
