@@ -25,14 +25,20 @@ class JSONModelClient(Protocol):
 
 
 class OpenAIClient:
-    """Structured outputs via response_format json_schema (strict mode)."""
+    """Structured outputs via response_format json_schema (strict mode).
+
+    Works against the OpenAI API or any OpenAI-compatible server (e.g. vLLM,
+    which implements json_schema response_format via guided decoding).
+    """
 
     MAX_RETRIES = 4
 
-    def __init__(self, api_key: str | None = None):
+    def __init__(self, api_key: str | None = None, base_url: str | None = None):
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=api_key)
+        if base_url and not api_key:
+            api_key = "not-needed"  # vLLM ignores the key but the SDK requires one
+        self._client = OpenAI(api_key=api_key, base_url=base_url)
 
     def complete_json(self, *, system: str, user: str, schema_name: str,
                       schema: dict, model: str) -> JSONCompletion:
@@ -74,5 +80,7 @@ class OpenAIClient:
 
 def get_client(provider: str = "openai") -> JSONModelClient:
     if provider == "openai":
-        return OpenAIClient()
+        from ..config import LLM_BASE_URL, OPENAI_API_KEY
+
+        return OpenAIClient(api_key=OPENAI_API_KEY, base_url=LLM_BASE_URL)
     raise ValueError(f"Unknown LLM provider: {provider!r}")

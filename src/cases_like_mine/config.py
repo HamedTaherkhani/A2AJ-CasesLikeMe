@@ -15,6 +15,8 @@ for candidate in (_here.parents[2] / ".env", Path.cwd() / ".env"):
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://clm:clm@localhost:5434/clm")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
+# Any OpenAI-compatible endpoint (e.g. a vLLM server). None = the real OpenAI API.
+LLM_BASE_URL = os.environ.get("CLM_LLM_BASE_URL")
 EXTRACTION_MODEL = os.environ.get("CLM_EXTRACTION_MODEL", "gpt-5-mini")
 JUDGE_MODEL = os.environ.get("CLM_JUDGE_MODEL", "gpt-5-mini")
 
