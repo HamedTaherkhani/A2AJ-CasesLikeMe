@@ -24,9 +24,13 @@ interlocutory_order, winner is whoever prevailed on the motion decided here.
 - case_type: the subject of the UNDERLYING dispute, even for procedural \
 rulings; use procedural_or_interlocutory only if the underlying subject \
 cannot be determined.
-- remedy_types: only what THIS decision actually orders or grants; empty \
-array if nothing. A referral back to the decision-maker below is an outcome, \
-not a remedy.
+- remedy_types: only concrete relief THIS decision actually orders or \
+grants; empty array if none. Dispositions are NOT remedies: allowing or \
+dismissing an appeal, granting or refusing leave, rescinding the decision \
+below, or remanding/referring the matter back all belong in outcome, and a \
+remand alone is neither reassessment_ordered nor \
+reinstatement_or_accommodation. An order to REPAY an overpayment is not a \
+remedy granted to the applicant. Empty is the correct and common answer.
 - representation: read it ONLY from explicit statements (an appearances/\
 representative block, or wording like "the Appellant represented himself" / \
 "counsel for the Respondent"). Use lawyer or non_lawyer_representative ONLY \
@@ -50,9 +54,18 @@ numbers exactly as printed (e.g. "[12]" -> "12").
 - statutes_cited: only statutes/regulations the decision-maker actually \
 applies or interprets, not passing references.
 - argument_outcomes: distinct grounds, claims, or defences the \
-decision-maker explicitly addresses (not every point mentioned in passing), \
-with the outcome label reflecting the express disposition of that argument \
-and paragraph_refs pointing to where it is decided.
+decision-maker explicitly addresses (not every point mentioned in passing). \
+For EACH argument, work in this order: (1) find the paragraph(s) where the \
+decision-maker disposes of it and put them in paragraph_refs; (2) set \
+raised_by from who the text says advanced it - arguments by the Minister, \
+Commission, Crown, or responding party are raised_by "respondent"; a \
+request made jointly or by an unnamed party is "unclear"; NEVER default to \
+"applicant"; (3) set outcome from the express disposition in those \
+paragraphs: a ground decided on its merits is "accepted", "rejected", or \
+"partially_accepted" - use "not_decided" ONLY when the decision-maker \
+expressly declines or finds it unnecessary to address the argument, never \
+merely because the disposition is implicit in the result. Do not include an \
+argument you cannot anchor to a disposing paragraph.
 - If the decision is in French, still fill enum fields in the schema's \
 English vocabulary; write free-text fields (holdings, arguments) in the \
 language of the decision.
@@ -102,13 +115,24 @@ RECORD>>>
 
 Verify these fields: case_type, applicant_role, winner, outcome, \
 remedy_types, remedy_amount_cad, key_holdings, statutes_cited, \
-argument_outcomes, representation. For representation, apply this value \
-guide: "Counsel" for a party means lawyer; "Agent" or a named relative \
-means non_lawyer_representative; a party listed alone in an appearances \
-block with no representative means self_represented; a representative \
-named or referenced without a stated role means represented_type_unknown; \
-"unknown" is supported only when the text says nothing about that party's \
-representation.\
+argument_outcomes, representation. Judge each field against ITS definition:
+- winner is a defined inference, not a quoted word: "applicant" means \
+whoever initiated THIS proceeding (even when that is the Commission, \
+Minister, or an employer). An appeal dismissed or leave refused supports \
+winner=respondent; an appeal allowed or leave granted supports \
+winner=applicant; for an interlocutory ruling, whoever prevailed on the \
+motion is the winner. Do not require the decision to name a "winner".
+- remedy_types lists only concrete relief granted. Dispositions (allowing/\
+dismissing, granting/refusing leave, rescinding, remanding/referring back) \
+are NOT remedies, so an empty array is SUPPORTED for leave decisions, \
+dismissals, and bare remands. Only mark it contradicted if the text grants \
+concrete relief the array omits, or the array lists relief not granted.
+- For representation, apply this value guide: "Counsel" for a party means \
+lawyer; "Agent" or a named relative means non_lawyer_representative; a \
+party listed alone in an appearances block with no representative means \
+self_represented; a representative named or referenced without a stated \
+role means represented_type_unknown; "unknown" is supported only when the \
+text says nothing about that party's representation.\
 """
 
 JUDGE_SCHEMA = {
