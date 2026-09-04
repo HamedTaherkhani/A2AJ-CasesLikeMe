@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 from ..config import EXTRACTION_MODEL, MAX_DOC_CHARS, OUTCOME_SCHEMA_PATH, SCHEMA_VERSION
 from ..db import connect
 from ..llm.client import JSONModelClient
+from .derive import derive_sst_applicant_role, derive_sst_case_type
 from .prompts import EXTRACTION_SYSTEM, EXTRACTION_USER_TEMPLATE
 
 # Fields compared across attempts for self-consistency.
@@ -29,6 +30,32 @@ def load_schema(strip_meta: bool = False) -> dict:
     if strip_meta:  # OpenAI strict mode rejects $schema/$id
         schema = {k: v for k, v in schema.items() if not k.startswith("$")}
     return schema
+
+
+def schema_without(schema: dict, fields: set[str]) -> dict:
+    """Copy of the schema with the given top-level properties removed, so the
+    LLM cannot emit them (they are filled deterministically instead)."""
+    out = dict(schema)
+    out["properties"] = {k: v for k, v in schema["properties"].items()
+                         if k not in fields}
+    out["required"] = [f for f in schema["required"] if f not in fields]
+    return out
+
+
+def derived_fields(forum: str, name_en: str | None, name_fr: str | None,
+                   text_en: str | None, text_fr: str | None) -> dict[str, str]:
+    """Fields resolved from dataset metadata instead of LLM extraction.
+    For SST, case_type comes from the header's Collection line and
+    applicant_role from the style of cause (validated at 100% coverage,
+    ~99% agreement with judged extractions)."""
+    if forum != "SST":
+        return {}
+    out = {}
+    if ct := derive_sst_case_type(text_en, text_fr):
+        out["case_type"] = ct
+    if role := derive_sst_applicant_role(name_en, name_fr):
+        out["applicant_role"] = role
+    return out
 
 
 def validate_record(record: dict) -> list[str]:
@@ -89,6 +116,8 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
             return decision_id
         user = build_user_prompt(forum, cit_en or cit_fr,
                                  name_en or name_fr, date, text)
+        derived = derived_fields(forum, name_en, name_fr, text_en, text_fr)
+        schema = schema_without(llm_schema, set(derived)) if derived else llm_schema
         with connect() as conn:
             done_attempts = {r[0] for r in conn.execute(
                 "SELECT attempt FROM outcome_extractions WHERE decision_id=%s"
@@ -100,9 +129,10 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
                     continue
                 comp = client.complete_json(
                     system=EXTRACTION_SYSTEM, user=user,
-                    schema_name="structured_outcome", schema=llm_schema,
+                    schema_name="structured_outcome", schema=schema,
                     model=model,
                 )
+                record = {**comp.data, **derived}
                 conn.execute(
                     """
                     INSERT INTO outcome_extractions
@@ -112,7 +142,7 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
                     ON CONFLICT DO NOTHING
                     """,
                     (decision_id, SCHEMA_VERSION, comp.model, run_id, attempt,
-                     json.dumps(comp.data), comp.prompt_tokens,
+                     json.dumps(record), comp.prompt_tokens,
                      comp.completion_tokens),
                 )
                 conn.commit()

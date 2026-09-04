@@ -68,3 +68,34 @@ def test_v03_represented_type_unknown_accepted():
     ok = dict(VALID_RECORD, representation={
         "applicant": "represented_type_unknown", "respondent": "unknown"})
     assert validate_record(ok) == []
+
+
+def test_schema_without_removes_fields():
+    from cases_like_mine.extraction.extractor import schema_without
+    s = load_schema(strip_meta=True)
+    sub = schema_without(s, {"case_type", "applicant_role"})
+    assert "case_type" not in sub["properties"]
+    assert "applicant_role" not in sub["required"]
+    # original untouched
+    assert "case_type" in s["properties"]
+
+
+def test_derived_fields_sst_and_other_forums():
+    from cases_like_mine.extraction.extractor import derived_fields
+    text = "S. D. v. CEIC\nCollection\nEmployment Insurance (EI)\n"
+    d = derived_fields("SST", "S. D. v. Canada Employment Insurance Commission",
+                       None, text, None)
+    assert d == {"case_type": "ei_benefits",
+                 "applicant_role": "claimant_or_beneficiary"}
+    assert derived_fields("TCC", "Marshall v. The Queen", None, "text", None) == {}
+
+
+def test_sst_merge_produces_valid_record():
+    from cases_like_mine.extraction.extractor import derived_fields
+    text = "J. R. v. Minister\nCollection\nCanada Pension Plan (CPP) disability\n"
+    derived = derived_fields("SST", "J. R. v. Minister of Employment and Social Development",
+                             None, text, None)
+    llm_part = {k: v for k, v in VALID_RECORD.items() if k not in derived}
+    merged = {**llm_part, **derived}
+    assert validate_record(merged) == []
+    assert merged["case_type"] == "cpp_disability"
