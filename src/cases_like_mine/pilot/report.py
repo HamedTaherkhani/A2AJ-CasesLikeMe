@@ -34,6 +34,45 @@ def build_report(run_id: str) -> dict:
             " FROM extraction_checks WHERE run_id = %s AND schema_version = %s",
             (run_id, SCHEMA_VERSION),
         ).fetchall()
+        # Mechanical hallucination check: do cited paragraph numbers exist in
+        # the decision (per the deterministic anchor index)?
+        para_stats = conn.execute(
+            """
+            WITH refs AS (
+                SELECT e.decision_id,
+                       (substring(r.ref FROM '^\\s*(\\d+)'))::int AS para_no
+                FROM outcome_extractions e
+                CROSS JOIN LATERAL (
+                    SELECT jsonb_array_elements_text(h->'paragraph_refs') AS ref
+                    FROM jsonb_array_elements(e.record->'key_holdings') h
+                    UNION ALL
+                    SELECT jsonb_array_elements_text(a->'paragraph_refs')
+                    FROM jsonb_array_elements(e.record->'argument_outcomes') a
+                ) r
+                WHERE e.run_id = %s AND e.schema_version = %s AND e.attempt = 1
+                  AND r.ref ~ '^\\s*\\d+')
+            SELECT count(*),
+                   count(*) FILTER (WHERE EXISTS (
+                       SELECT 1 FROM decision_paragraphs p
+                       WHERE p.decision_id = refs.decision_id
+                         AND p.para_no = refs.para_no)),
+                   count(DISTINCT decision_id) FILTER (WHERE NOT EXISTS (
+                       SELECT 1 FROM decision_paragraphs p
+                       WHERE p.decision_id = refs.decision_id
+                         AND p.para_no = refs.para_no))
+            FROM refs
+            """,
+            (run_id, SCHEMA_VERSION),
+        ).fetchone()
+        truncated_count = conn.execute(
+            "SELECT count(DISTINCT decision_id) FROM outcome_extractions"
+            " WHERE run_id = %s AND schema_version = %s AND truncated",
+            (run_id, SCHEMA_VERSION),
+        ).fetchone()[0]
+        failure_count = conn.execute(
+            "SELECT count(*) FROM failed_extractions WHERE run_id = %s",
+            (run_id,),
+        ).fetchone()[0]
 
     n = len(extractions)
     enum_dist: dict[str, Counter] = defaultdict(Counter)
@@ -91,6 +130,14 @@ def build_report(run_id: str) -> dict:
         "enum_distributions": {f: dict(c.most_common()) for f, c in enum_dist.items()},
         "low_confidence_field_counts": dict(low_conf.most_common()),
         "remedy_amount_null_pct": pct(remedy_null, n),
+        "paragraph_refs": {
+            "total": para_stats[0],
+            "resolved": para_stats[1],
+            "resolution_pct": pct(para_stats[1], para_stats[0]),
+            "decisions_with_unresolved": para_stats[2],
+        },
+        "truncated_decisions": truncated_count,
+        "unrecovered_failures": failure_count,
         "schema_validation_failures": validation_failures,
         "consistency_disagreement_pct": {
             f: pct(c, n_consistency) for f, c in disagree.most_common()},
@@ -115,6 +162,15 @@ def write_report(run_id: str) -> tuple[str, str]:
         "",
         f"Token usage: {report['tokens']['prompt']:,} prompt / "
         f"{report['tokens']['completion']:,} completion.",
+        "",
+        f"Paragraph refs resolving to a real paragraph: "
+        f"{report['paragraph_refs']['resolved']:,}/"
+        f"{report['paragraph_refs']['total']:,} "
+        f"({report['paragraph_refs']['resolution_pct']}%); "
+        f"{report['paragraph_refs']['decisions_with_unresolved']} decisions "
+        f"cite a nonexistent paragraph. "
+        f"{report['truncated_decisions']} decisions truncated at the char cap; "
+        f"{report['unrecovered_failures']} unrecovered failures.",
         "",
         "## Fields needing schema attention",
         "",
