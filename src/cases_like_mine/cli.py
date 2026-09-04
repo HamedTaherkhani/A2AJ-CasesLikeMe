@@ -38,6 +38,13 @@ def main() -> None:
     p = sub.add_parser("pilot-report", help="Write the pilot schema-revision report")
     p.add_argument("--run-id", default="pilot-1")
 
+    sub.add_parser("index-paragraphs",
+                   help="Build the paragraph-number -> character-span index")
+
+    p = sub.add_parser("link-statutes",
+                       help="Resolve a run's statutes_cited to laws/law_sections rows")
+    p.add_argument("--run-id", required=True)
+
     args = parser.parse_args()
 
     if args.command == "db-upgrade":
@@ -83,6 +90,20 @@ def main() -> None:
 
         json_path, md_path = write_report(args.run_id)
         print(f"Wrote {json_path}\nWrote {md_path}")
+    elif args.command == "index-paragraphs":
+        from .linking.paragraphs import index_all
+
+        print(f"Indexed {index_all()} decisions")
+    elif args.command == "link-statutes":
+        from .linking.statutes import link_run
+
+        stats = link_run(args.run_id)
+        n = stats["citations"] or 1
+        print(f"{stats['citations']} citations: "
+              f"{stats['law_resolved']} law-resolved "
+              f"({100 * stats['law_resolved'] / n:.0f}%), "
+              f"{stats['section_resolved']} section-resolved "
+              f"({100 * stats['section_resolved'] / n:.0f}%)")
 
 
 if __name__ == "__main__":
