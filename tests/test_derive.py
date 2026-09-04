@@ -31,3 +31,28 @@ def test_tcc_docket_track():
     assert (derive_tribunal_division("TCC", "2004 TCC 356", None, text)
             == "tcc_informal_procedure")
     assert derive_tribunal_division("TCC", "2004 TCC 1") == "unknown"
+
+
+def test_sst_case_type_from_collection():
+    from cases_like_mine.extraction.derive import derive_sst_case_type
+    t = "S. D. v. CEIC\nCollection\nEmployment Insurance (EI)\nDecision date\n"
+    assert derive_sst_case_type(t) == "ei_benefits"
+    t = "J. R. v. Minister\nCollection\nCanada Pension Plan (CPP) disability\n"
+    assert derive_sst_case_type(t) == "cpp_disability"
+    t = "X v. Y\nCollection\nOther Canada Pension Plan (CPP)\n"
+    assert derive_sst_case_type(t) == "cpp_other"
+    fr = "A c. B\nCollection\nAssurance-emploi (AE)\n"
+    assert derive_sst_case_type(None, fr) == "ei_benefits"
+    assert derive_sst_case_type("no header here") is None
+
+
+def test_sst_applicant_role_from_style_of_cause():
+    from cases_like_mine.extraction.derive import derive_sst_applicant_role
+    f = derive_sst_applicant_role
+    assert f("S. D. v. Canada Employment Insurance Commission") == "claimant_or_beneficiary"
+    assert f("SM v Canada Employment Insurance Commission") == "claimant_or_beneficiary"
+    assert f("Canada Employment Insurance Commission v. A. S.") == "commission"
+    assert f("Minister of Employment and Social Development v. J. K.") == "minister_or_government"
+    assert f("The Estate of SP v. Minister of Employment and Social Development") == "claimant_or_beneficiary"
+    assert f("E. W. Inc. v. Canada Employment Insurance Commission") == "employer_or_service_provider"
+    assert f("Commission de l’assurance-emploi du Canada c. A. S.") == "commission"
