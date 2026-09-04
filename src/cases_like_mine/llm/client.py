@@ -33,12 +33,14 @@ class OpenAIClient:
 
     MAX_RETRIES = 4
 
-    def __init__(self, api_key: str | None = None, base_url: str | None = None):
+    def __init__(self, api_key: str | None = None, base_url: str | None = None,
+                 reasoning_effort: str | None = None):
         from openai import OpenAI
 
         if base_url and not api_key:
             api_key = "not-needed"  # vLLM ignores the key but the SDK requires one
         self._client = OpenAI(api_key=api_key, base_url=base_url)
+        self._reasoning_effort = reasoning_effort
 
     def complete_json(self, *, system: str, user: str, schema_name: str,
                       schema: dict, model: str) -> JSONCompletion:
@@ -47,6 +49,8 @@ class OpenAIClient:
         last_exc: Exception | None = None
         for attempt in range(self.MAX_RETRIES):
             try:
+                extra = ({"reasoning_effort": self._reasoning_effort}
+                         if self._reasoning_effort else {})
                 resp = self._client.chat.completions.create(
                     model=model,
                     messages=[{"role": "system", "content": system},
@@ -56,6 +60,7 @@ class OpenAIClient:
                         "json_schema": {"name": schema_name, "strict": True,
                                         "schema": schema},
                     },
+                    **extra,
                 )
                 usage = resp.usage
                 return JSONCompletion(
@@ -80,7 +85,10 @@ class OpenAIClient:
 
 def get_client(provider: str = "openai") -> JSONModelClient:
     if provider == "openai":
+        import os
+
         from ..config import LLM_BASE_URL, OPENAI_API_KEY
 
-        return OpenAIClient(api_key=OPENAI_API_KEY, base_url=LLM_BASE_URL)
+        return OpenAIClient(api_key=OPENAI_API_KEY, base_url=LLM_BASE_URL,
+                            reasoning_effort=os.environ.get("CLM_REASONING_EFFORT"))
     raise ValueError(f"Unknown LLM provider: {provider!r}")

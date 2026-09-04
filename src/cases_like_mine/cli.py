@@ -28,10 +28,12 @@ def main() -> None:
                    help="Only process this many decisions (for smoke tests)")
     p.add_argument("--ids", default=None,
                    help="Comma-separated decision ids to restrict extraction to")
+    p.add_argument("--workers", type=int, default=8)
 
     p = sub.add_parser("pilot-verify", help="LLM-as-judge verification of pilot extractions")
     p.add_argument("--run-id", default="pilot-1")
     p.add_argument("--limit", type=int, default=None)
+    p.add_argument("--workers", type=int, default=8)
 
     p = sub.add_parser("pilot-report", help="Write the pilot schema-revision report")
     p.add_argument("--run-id", default="pilot-1")
@@ -67,13 +69,14 @@ def main() -> None:
         ids = ([int(x) for x in args.ids.split(",")] if args.ids else None)
         n = extract_pilot(get_client(), run_id=args.run_id,
                           attempts=args.attempts, limit=args.limit,
-                          decision_ids=ids)
+                          decision_ids=ids, workers=args.workers)
         print(f"Extracted {n} decisions")
     elif args.command == "pilot-verify":
         from .extraction.verifier import verify_pilot
         from .llm.client import get_client
 
-        n = verify_pilot(get_client(), run_id=args.run_id, limit=args.limit)
+        n = verify_pilot(get_client(), run_id=args.run_id, limit=args.limit,
+                         workers=args.workers)
         print(f"Verified {n} decisions")
     elif args.command == "pilot-report":
         from .pilot.report import write_report
