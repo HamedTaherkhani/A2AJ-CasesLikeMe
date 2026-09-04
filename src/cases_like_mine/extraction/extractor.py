@@ -108,7 +108,27 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
     if limit:
         rows = rows[:limit]
 
-    def process(row) -> int:
+    def attempt_completion(user: str, schema: dict, derived: dict):
+        """One extraction call with a single validation-guided retry."""
+        comp = client.complete_json(
+            system=EXTRACTION_SYSTEM, user=user,
+            schema_name="structured_outcome", schema=schema, model=model)
+        record = {**comp.data, **derived}
+        errors = validate_record(record)
+        if errors:
+            comp = client.complete_json(
+                system=EXTRACTION_SYSTEM,
+                user=user + "\n\nYour previous answer failed schema validation "
+                            f"with: {'; '.join(errors[:3])}. Produce a corrected "
+                            "record that conforms exactly to the schema.",
+                schema_name="structured_outcome", schema=schema, model=model)
+            record = {**comp.data, **derived}
+            errors = validate_record(record)
+            if errors:
+                raise ValueError(f"invalid after retry: {'; '.join(errors[:3])}")
+        return comp, record
+
+    def process_inner(row) -> int:
         (decision_id, forum, cit_en, cit_fr, name_en, name_fr, date,
          text_en, text_fr) = row
         text = text_en or text_fr
@@ -116,6 +136,7 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
             return decision_id
         user = build_user_prompt(forum, cit_en or cit_fr,
                                  name_en or name_fr, date, text)
+        truncated = len(text) > MAX_DOC_CHARS
         derived = derived_fields(forum, name_en, name_fr, text_en, text_fr)
         schema = schema_without(llm_schema, set(derived)) if derived else llm_schema
         with connect() as conn:
@@ -127,25 +148,24 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
             for attempt in range(1, attempts + 1):
                 if attempt in done_attempts:
                     continue
-                comp = client.complete_json(
-                    system=EXTRACTION_SYSTEM, user=user,
-                    schema_name="structured_outcome", schema=schema,
-                    model=model,
-                )
-                record = {**comp.data, **derived}
+                comp, record = attempt_completion(user, schema, derived)
                 conn.execute(
                     """
                     INSERT INTO outcome_extractions
                         (decision_id, schema_version, model, run_id, attempt,
-                         record, prompt_tokens, completion_tokens)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                         record, prompt_tokens, completion_tokens, truncated)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT DO NOTHING
                     """,
                     (decision_id, SCHEMA_VERSION, comp.model, run_id, attempt,
                      json.dumps(record), comp.prompt_tokens,
-                     comp.completion_tokens),
+                     comp.completion_tokens, truncated),
                 )
                 conn.commit()
+            conn.execute(
+                "DELETE FROM failed_extractions WHERE decision_id=%s"
+                " AND run_id=%s AND stage='extract'", (decision_id, run_id))
+            conn.commit()
             # Self-consistency across this run's attempts.
             recs = [r[0] for r in conn.execute(
                 "SELECT record FROM outcome_extractions WHERE decision_id=%s"
@@ -167,12 +187,38 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
                 conn.commit()
         return decision_id
 
-    processed = 0
+    def process(row):
+        decision_id = row[0]
+        try:
+            process_inner(row)
+            return decision_id, None
+        except Exception as exc:  # log and keep the run alive
+            with connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO failed_extractions (decision_id, run_id, stage, error)
+                    VALUES (%s, %s, 'extract', %s)
+                    ON CONFLICT (decision_id, run_id, stage)
+                    DO UPDATE SET error = EXCLUDED.error, failed_at = now()
+                    """, (decision_id, run_id, str(exc)[:2000]))
+                conn.commit()
+            return decision_id, str(exc)
+
+    processed = failed = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(process, row) for row in rows]
         for fut in as_completed(futures):
-            decision_id = fut.result()
+            decision_id, error = fut.result()
             processed += 1
-            print(f"[extract] decision {decision_id} done "
-                  f"({processed}/{len(rows)})", flush=True)
+            if error:
+                failed += 1
+                print(f"[extract] decision {decision_id} FAILED: {error[:120]} "
+                      f"({processed}/{len(rows)})", flush=True)
+            else:
+                print(f"[extract] decision {decision_id} done "
+                      f"({processed}/{len(rows)})", flush=True)
+    if failed:
+        print(f"[extract] {failed} decisions failed - logged in "
+              f"failed_extractions; re-run the same command to retry them",
+              flush=True)
     return processed

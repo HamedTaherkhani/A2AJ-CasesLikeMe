@@ -32,11 +32,11 @@ def verify_pilot(client: JSONModelClient, *, run_id: str,
     if limit:
         rows = rows[:limit]
 
-    def process(row) -> int:
+    def process_inner(row) -> None:
         decision_id, text_en, text_fr, record = row
         text = text_en or text_fr
         if not text:
-            return decision_id
+            return
         user = JUDGE_USER_TEMPLATE.format(
             text=text[:MAX_DOC_CHARS],
             record_json=json.dumps(record, ensure_ascii=False, indent=2),
@@ -58,15 +58,40 @@ def verify_pilot(client: JSONModelClient, *, run_id: str,
                 (decision_id, SCHEMA_VERSION, run_id, comp.model,
                  json.dumps(comp.data["field_verdicts"])),
             )
+            conn.execute(
+                "DELETE FROM failed_extractions WHERE decision_id=%s"
+                " AND run_id=%s AND stage='verify'", (decision_id, run_id))
             conn.commit()
-        return decision_id
 
-    processed = 0
+    def process(row):
+        decision_id = row[0]
+        try:
+            process_inner(row)
+            return decision_id, None
+        except Exception as exc:  # log and keep the run alive
+            with connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO failed_extractions (decision_id, run_id, stage, error)
+                    VALUES (%s, %s, 'verify', %s)
+                    ON CONFLICT (decision_id, run_id, stage)
+                    DO UPDATE SET error = EXCLUDED.error, failed_at = now()
+                    """, (decision_id, run_id, str(exc)[:2000]))
+                conn.commit()
+            return decision_id, str(exc)
+
+    processed = failed = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(process, row) for row in rows]
         for fut in as_completed(futures):
-            decision_id = fut.result()
+            decision_id, error = fut.result()
             processed += 1
-            print(f"[verify] decision {decision_id} judged "
+            state = f"FAILED: {error[:120]}" if error else "judged"
+            failed += bool(error)
+            print(f"[verify] decision {decision_id} {state} "
                   f"({processed}/{len(rows)})", flush=True)
+    if failed:
+        print(f"[verify] {failed} decisions failed - logged in "
+              f"failed_extractions; re-run the same command to retry them",
+              flush=True)
     return processed
