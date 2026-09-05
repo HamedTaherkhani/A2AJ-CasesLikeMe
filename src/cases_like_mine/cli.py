@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 
 
 def main() -> None:
@@ -29,14 +30,23 @@ def main() -> None:
     p.add_argument("--ids", default=None,
                    help="Comma-separated decision ids to restrict extraction to")
     p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--scope", choices=["pilot", "corpus"], default="pilot",
+                   help="'corpus' extracts ALL ingested decisions, not just the pilot sample")
 
     p = sub.add_parser("pilot-verify", help="LLM-as-judge verification of pilot extractions")
     p.add_argument("--run-id", default="pilot-1")
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--scope", choices=["pilot", "corpus"], default="pilot")
+    p.add_argument("--ids", default=None,
+                   help="Comma-separated decision ids to restrict verification to")
 
     p = sub.add_parser("pilot-report", help="Write the pilot schema-revision report")
     p.add_argument("--run-id", default="pilot-1")
+
+    p = sub.add_parser("assemble", help="Assemble the publishable JSONL dataset")
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--out", default="dist")
 
     sub.add_parser("index-paragraphs",
                    help="Build the paragraph-number -> character-span index")
@@ -76,20 +86,27 @@ def main() -> None:
         ids = ([int(x) for x in args.ids.split(",")] if args.ids else None)
         n = extract_pilot(get_client(), run_id=args.run_id,
                           attempts=args.attempts, limit=args.limit,
-                          decision_ids=ids, workers=args.workers)
+                          decision_ids=ids, workers=args.workers,
+                          scope=args.scope)
         print(f"Extracted {n} decisions")
     elif args.command == "pilot-verify":
         from .extraction.verifier import verify_pilot
         from .llm.client import get_client
 
+        vids = ([int(x) for x in args.ids.split(",")] if args.ids else None)
         n = verify_pilot(get_client(), run_id=args.run_id, limit=args.limit,
-                         workers=args.workers)
+                         workers=args.workers, scope=args.scope,
+                         decision_ids=vids)
         print(f"Verified {n} decisions")
     elif args.command == "pilot-report":
         from .pilot.report import write_report
 
         json_path, md_path = write_report(args.run_id)
         print(f"Wrote {json_path}\nWrote {md_path}")
+    elif args.command == "assemble":
+        from .assembly import assemble
+
+        print(json.dumps(assemble(args.run_id, args.out), indent=2))
     elif args.command == "index-paragraphs":
         from .linking.paragraphs import index_all
 

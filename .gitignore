@@ -5,3 +5,4 @@ __pycache__/
 reports/*.json
 reports/*.md
 .pytest_cache/
+dist/

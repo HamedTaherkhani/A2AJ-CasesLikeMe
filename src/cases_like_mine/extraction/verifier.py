@@ -10,16 +10,23 @@ from ..llm.client import JSONModelClient
 from .prompts import JUDGE_SCHEMA, JUDGE_SYSTEM, JUDGE_USER_TEMPLATE
 
 
+_SCOPE_JOIN = {
+    "pilot": "JOIN pilot_decisions p ON p.decision_id = d.id",
+    "corpus": "",
+}
+
+
 def verify_pilot(client: JSONModelClient, *, run_id: str,
                  model: str = JUDGE_MODEL, limit: int | None = None,
-                 workers: int = 8) -> int:
-    """Judge attempt-1 records for pilot decisions lacking field_verdicts."""
+                 workers: int = 8, scope: str = "pilot",
+                 decision_ids: list[int] | None = None) -> int:
+    """Judge attempt-1 records lacking field_verdicts for this run."""
     with connect() as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT d.id, d.text_en, d.text_fr, e.record
-            FROM pilot_decisions p
-            JOIN decisions d ON d.id = p.decision_id
+            FROM decisions d
+            {_SCOPE_JOIN[scope]}
             JOIN outcome_extractions e ON e.decision_id = d.id
                 AND e.run_id = %s AND e.schema_version = %s AND e.attempt = 1
             LEFT JOIN extraction_checks c ON c.decision_id = d.id
@@ -29,6 +36,9 @@ def verify_pilot(client: JSONModelClient, *, run_id: str,
             """,
             (run_id, SCHEMA_VERSION, run_id, SCHEMA_VERSION),
         ).fetchall()
+    if decision_ids is not None:
+        wanted = set(decision_ids)
+        rows = [r for r in rows if r[0] in wanted]
     if limit:
         rows = rows[:limit]
 

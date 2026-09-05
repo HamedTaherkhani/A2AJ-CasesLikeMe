@@ -15,7 +15,9 @@ from jsonschema import Draft202012Validator
 from ..config import EXTRACTION_MODEL, MAX_DOC_CHARS, OUTCOME_SCHEMA_PATH, SCHEMA_VERSION
 from ..db import connect
 from ..llm.client import JSONModelClient
-from .derive import derive_sst_applicant_role, derive_sst_case_type
+from .derive import (derive_chrt_applicant_role, derive_sst_applicant_role,
+                     derive_sst_case_type, derive_tcc_applicant_role,
+                     derive_tcc_case_type)
 from .prompts import EXTRACTION_SYSTEM, EXTRACTION_USER_TEMPLATE
 
 # Fields compared across attempts for self-consistency.
@@ -45,16 +47,26 @@ def schema_without(schema: dict, fields: set[str]) -> dict:
 def derived_fields(forum: str, name_en: str | None, name_fr: str | None,
                    text_en: str | None, text_fr: str | None) -> dict[str, str]:
     """Fields resolved from dataset metadata instead of LLM extraction.
-    For SST, case_type comes from the header's Collection line and
-    applicant_role from the style of cause (validated at 100% coverage,
-    ~99% agreement with judged extractions)."""
-    if forum != "SST":
-        return {}
-    out = {}
-    if ct := derive_sst_case_type(text_en, text_fr):
-        out["case_type"] = ct
-    if role := derive_sst_applicant_role(name_en, name_fr):
-        out["applicant_role"] = role
+    SST: case_type from the header's Collection line, applicant_role from the
+    style of cause (100% coverage, ~99% agreement with judged extractions).
+    TCC: case_type from the docket code; taxpayer role for IT/GST dockets
+    (EI/CPP/OAS appellants vary, so those stay with the LLM).
+    CHRT: always a discrimination dispute; complainant unless the Commission
+    is first-named. Any field deriving to None falls back to extraction."""
+    out: dict[str, str] = {}
+    if forum == "SST":
+        if ct := derive_sst_case_type(text_en, text_fr):
+            out["case_type"] = ct
+        if role := derive_sst_applicant_role(name_en, name_fr):
+            out["applicant_role"] = role
+    elif forum == "TCC":
+        if ct := derive_tcc_case_type(None, text_en, text_fr):
+            out["case_type"] = ct
+        if role := derive_tcc_applicant_role(None, text_en, text_fr):
+            out["applicant_role"] = role
+    elif forum == "CHRT":
+        out["case_type"] = "discrimination"
+        out["applicant_role"] = derive_chrt_applicant_role(name_en, name_fr)
     return out
 
 
@@ -83,28 +95,35 @@ def consistency_report(records: list[dict]) -> dict[str, dict]:
     return out
 
 
+_SCOPE_FROM = {
+    "pilot": "FROM pilot_decisions p JOIN decisions d ON d.id = p.decision_id",
+    "corpus": "FROM decisions d",
+}
+
+
 def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
                   model: str = EXTRACTION_MODEL, limit: int | None = None,
                   workers: int = 8,
-                  decision_ids: list[int] | None = None) -> int:
-    """Extract every pilot decision not yet done for this run. Returns count."""
+                  decision_ids: list[int] | None = None,
+                  scope: str = "pilot") -> int:
+    """Extract every in-scope decision not yet done for this run. Only ids are
+    held in memory; texts are loaded per decision inside the workers, so
+    scope='corpus' stays memory-flat over the full dataset."""
     llm_schema = load_schema(strip_meta=True)
     with connect() as conn:
-        rows = conn.execute(
-            """
-            SELECT d.id, d.forum, d.citation_en, d.citation_fr, d.name_en,
-                   d.name_fr, d.decision_date, d.text_en, d.text_fr
-            FROM pilot_decisions p JOIN decisions d ON d.id = p.decision_id
+        rows = [r[0] for r in conn.execute(
+            f"""
+            SELECT d.id {_SCOPE_FROM[scope]}
             WHERE (SELECT count(*) FROM outcome_extractions e
                    WHERE e.decision_id = d.id AND e.run_id = %s
                      AND e.schema_version = %s) < %s
             ORDER BY d.id
             """,
             (run_id, SCHEMA_VERSION, attempts),
-        ).fetchall()
+        ).fetchall()]
     if decision_ids is not None:
         wanted = set(decision_ids)
-        rows = [r for r in rows if r[0] in wanted]
+        rows = [i for i in rows if i in wanted]
     if limit:
         rows = rows[:limit]
 
@@ -128,9 +147,13 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
                 raise ValueError(f"invalid after retry: {'; '.join(errors[:3])}")
         return comp, record
 
-    def process_inner(row) -> int:
-        (decision_id, forum, cit_en, cit_fr, name_en, name_fr, date,
-         text_en, text_fr) = row
+    def process_inner(decision_id: int) -> int:
+        with connect() as conn:
+            (forum, cit_en, cit_fr, name_en, name_fr, date, text_en,
+             text_fr) = conn.execute(
+                "SELECT forum, citation_en, citation_fr, name_en, name_fr,"
+                " decision_date, text_en, text_fr FROM decisions WHERE id=%s",
+                (decision_id,)).fetchone()
         text = text_en or text_fr
         if not text:
             return decision_id
@@ -187,10 +210,9 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
                 conn.commit()
         return decision_id
 
-    def process(row):
-        decision_id = row[0]
+    def process(decision_id):
         try:
-            process_inner(row)
+            process_inner(decision_id)
             return decision_id, None
         except Exception as exc:  # log and keep the run alive
             with connect() as conn:
@@ -206,7 +228,7 @@ def extract_pilot(client: JSONModelClient, *, run_id: str, attempts: int = 2,
 
     processed = failed = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(process, row) for row in rows]
+        futures = [pool.submit(process, decision_id) for decision_id in rows]
         for fut in as_completed(futures):
             decision_id, error = fut.result()
             processed += 1
