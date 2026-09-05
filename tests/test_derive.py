@@ -56,3 +56,35 @@ def test_sst_applicant_role_from_style_of_cause():
     assert f("The Estate of SP v. Minister of Employment and Social Development") == "claimant_or_beneficiary"
     assert f("E. W. Inc. v. Canada Employment Insurance Commission") == "employer_or_service_provider"
     assert f("Commission de l’assurance-emploi du Canada c. A. S.") == "commission"
+
+
+def test_tcc_case_type_and_role_from_docket():
+    from cases_like_mine.extraction.derive import (derive_tcc_applicant_role,
+                                                   derive_tcc_case_type)
+    text = "Godin c. La Reine\nFile numbers\n2003-1674(IT)I\n"
+    assert derive_tcc_case_type(None, text) == "income_tax"
+    assert derive_tcc_applicant_role(None, text) == "taxpayer"
+    assert derive_tcc_case_type("2005-241(GST)G", None) == "gst_hst"
+    assert derive_tcc_applicant_role("2005-241(GST)G", None) == "taxpayer"
+    # EI insurability: case type derives, role stays with the LLM
+    assert derive_tcc_case_type("2019-100(EI)", None) == "ei_benefits"
+    assert derive_tcc_applicant_role("2019-100(EI)", None) is None
+    assert derive_tcc_case_type(None, "no docket here") is None
+
+
+def test_chrt_applicant_role():
+    from cases_like_mine.extraction.derive import derive_chrt_applicant_role
+    assert derive_chrt_applicant_role("Mohamed v. Royal Bank of Canada") == "complainant"
+    assert (derive_chrt_applicant_role(
+        "Canadian Human Rights Commission v. Pankiw") == "commission")
+    assert (derive_chrt_applicant_role(
+        None, "Commission canadienne des droits de la personne c. X") == "commission")
+
+
+def test_derived_fields_tcc_chrt():
+    from cases_like_mine.extraction.extractor import derived_fields
+    d = derived_fields("TCC", "Godin c. La Reine", None,
+                       "File numbers\n2003-1674(IT)I\n", None)
+    assert d == {"case_type": "income_tax", "applicant_role": "taxpayer"}
+    d = derived_fields("CHRT", "Mohamed v. Royal Bank of Canada", None, "x", None)
+    assert d == {"case_type": "discrimination", "applicant_role": "complainant"}

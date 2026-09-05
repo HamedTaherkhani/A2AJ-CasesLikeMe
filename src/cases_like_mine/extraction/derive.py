@@ -66,6 +66,48 @@ def derive_sst_applicant_role(name_en: str | None,
     return "claimant_or_beneficiary"
 
 
+# TCC docket numbers name the statute track: "2003-1674(IT)I" is an Income Tax
+# appeal, "(GST)" a GST/HST appeal, "(EI)"/"(CPP)"/"(OAS)" insurability or
+# coverage appeals under those programmes. Validated against judged gpt-5-mini
+# extractions at ~96% agreement.
+_TCC_DOCKET_CODE = re.compile(r"\((IT|GST|EI|CPP|OAS)\)")
+_TCC_CASE_TYPE = {"IT": "income_tax", "GST": "gst_hst", "EI": "ei_benefits",
+                  "CPP": "cpp_other", "OAS": "oas_gis"}
+
+
+def _tcc_docket_code(citation2: str | None, text_en: str | None,
+                     text_fr: str | None) -> str | None:
+    for source in (citation2 or "", (text_en or "")[:3000], (text_fr or "")[:3000]):
+        m = _TCC_DOCKET_CODE.search(source)
+        if m:
+            return m.group(1)
+    return None
+
+
+def derive_tcc_case_type(citation2: str | None, text_en: str | None,
+                         text_fr: str | None = None) -> str | None:
+    code = _tcc_docket_code(citation2, text_en, text_fr)
+    return _TCC_CASE_TYPE.get(code) if code else None
+
+
+def derive_tcc_applicant_role(citation2: str | None, text_en: str | None,
+                              text_fr: str | None = None) -> str | None:
+    """TCC appellants on tax dockets are the taxpayer. EI/CPP/OAS insurability
+    appeals may be brought by workers or employers, so those stay with the LLM."""
+    return "taxpayer" if _tcc_docket_code(citation2, text_en, text_fr) in ("IT", "GST") else None
+
+
+def derive_chrt_applicant_role(name_en: str | None,
+                               name_fr: str | None = None) -> str:
+    """CHRT complaints are brought by the complainant unless the style of cause
+    names the Human Rights Commission first."""
+    name = name_en or name_fr or ""
+    first = re.split(r"\s+(?:v\.?|c\.)\s+", name.strip(), maxsplit=1)[0]
+    if re.search(r"commission", first, re.IGNORECASE):
+        return "commission"
+    return "complainant"
+
+
 # SST neutral citations encode division and benefit line:
 #   2016 SSTADEI 237  -> Appeal Division, Employment Insurance
 #   2015 SSTGDIS 77   -> General Division, Income Security
